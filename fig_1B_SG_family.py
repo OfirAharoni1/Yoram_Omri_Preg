@@ -9,6 +9,18 @@ import numpy as np
 
 # ===== SETTINGS =====
 BASE_DIR = Path(__file__).resolve().parent
+project_names = {
+    "PRJNA1247940": "P_1_WGS",
+    "ERP020710": "P_2_WGS",
+    "PRJNA1254708": "P_1_16S",
+    "PRJEB58050": "P_2_16S",
+    "PRJEB37731": "C_1_WGS",
+    "PRJNA48479": "C_2_WGS",
+    "PRJNA669650": "C_1_16S",
+    "PRJNA388263": "C_2_16S",
+    "PRJNA545251": "C_3_16S",
+}
+
 input_folder = BASE_DIR / "datasets_after_yamas/SG"
 output_folder = BASE_DIR / "1B_plots/SG_family"
 
@@ -125,6 +137,8 @@ def main(input_folder=input_folder, output_folder=output_folder):
 
     # ===== BUILD GLOBAL COLOR MAP =====
     all_top_taxa = []
+    taxon_sums = {}
+    taxon_counts = {}
 
     for file_path in csv_files:
         file_name = os.path.splitext(os.path.basename(file_path))[0]
@@ -140,9 +154,16 @@ def main(input_folder=input_folder, output_folder=output_folder):
         family_means = rel.mean(axis=0).sort_values(ascending=False)
         top_families = family_means.head(top_n).index.tolist()
         all_top_taxa.extend(top_families)
+        for taxon in rel.columns:
+            taxon_sums[taxon] = taxon_sums.get(taxon, 0.0) + rel[taxon].sum()
+            taxon_counts[taxon] = taxon_counts.get(taxon, 0) + len(rel)
 
-    # unique taxa in stable order
-    global_taxa_order = list(dict.fromkeys(all_top_taxa))
+    # One shared order, weighted equally per measured sample; missing is not zero.
+    global_taxa_order = sorted(
+        set(all_top_taxa),
+        key=lambda taxon: (-taxon_sums[taxon] / taxon_counts[taxon], taxon),
+    )
+    sample_sort_taxon = global_taxa_order[0]
 
     colors = (
         list(plt.cm.tab20.colors) +
@@ -163,7 +184,7 @@ def main(input_folder=input_folder, output_folder=output_folder):
 
     for file_path in csv_files:
         file_name = os.path.splitext(os.path.basename(file_path))[0]
-        title_name = file_name
+        title_name = project_names.get(file_name.split("_")[0], file_name)
 
         print(f"Processing: {file_name}")
 
@@ -198,16 +219,17 @@ def main(input_folder=input_folder, output_folder=output_folder):
         if other_families:
             rel_top["Other"] = rel[other_families].sum(axis=1)
 
-        # Sort taxa by mean abundance
-        rel_top = rel_top[rel_top.mean(axis=0).sort_values(ascending=False).index]
+        # Sort samples by the same family in every dataset that measures it.
+        if sample_sort_taxon in rel.columns:
+            sample_order = rel[sample_sort_taxon].sort_values(
+                ascending=False, kind="stable"
+            ).index
+            rel_top = rel_top.loc[sample_order]
 
-        # Sort samples by dominant family
-        dominant_family = family_means.index[0]
-        if dominant_family in rel_top.columns:
-            rel_top = rel_top.sort_values(by=dominant_family, ascending=False)
-
-        # Final order
-        final_order = rel_top.mean(axis=0).sort_values(ascending=False).index.tolist()
+        # Shared stack and legend order; retain each dataset's own top 12.
+        final_order = [taxon for taxon in global_taxa_order if taxon in rel_top.columns]
+        if "Other" in rel_top.columns:
+            final_order.append("Other")
         rel_top = rel_top[final_order]
 
         # ===== COLORS =====
@@ -322,13 +344,8 @@ def main(input_folder=input_folder, output_folder=output_folder):
         if violin_df.empty:
             print("No Control/Pregnant rows found for violin plot.")
         else:
-            taxon_order = (
-                violin_df.groupby("taxon")["value"]
-                .mean()
-                .sort_values(ascending=False)
-                .index
-                .tolist()
-            )
+            observed_taxa = set(violin_df["taxon"])
+            taxon_order = [taxon for taxon in global_taxa_order if taxon in observed_taxa]
 
             fig, ax = plt.subplots(figsize=(max(14, len(taxon_order) * 0.8), 7))
 

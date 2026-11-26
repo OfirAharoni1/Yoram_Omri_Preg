@@ -30,7 +30,7 @@ PROJECTS = {
 }
 
 
-def load_table(project, group):
+def load_table(project, group, taxon_filter=None):
     """Load the prepared, nonnegative abundance table; preserve taxonomic ranks."""
     df = pd.read_csv(DATA_DIR / f"{project}_{group}_16S.csv", index_col=0)
     df = df.loc[~df.index.astype(str).str.lower().isin(["taxonomy", "taxon", "taxa"])]
@@ -43,6 +43,8 @@ def load_table(project, group):
     df.columns = [";".join(f"{rank}__{name.strip() or 'unclassified'}"
                           for rank, name in zip("kpcofgs", col.strip().split(";")))
                   for col in df.columns]
+    if taxon_filter is not None:
+        df = taxon_filter(df, project, group)
     df = df.T.groupby(level=0, sort=False).sum().T
     totals = df.sum(axis=1)
     print(f"{project} ({group}): {len(df)} samples; {(totals == 0).sum()} empty")
@@ -51,11 +53,11 @@ def load_table(project, group):
     return df
 
 
-def run_comparison(project_groups=PROJECTS, output_dir=OUT_DIR):
+def run_comparison(project_groups=PROJECTS, output_dir=OUT_DIR, transform=None, plot=True, taxon_filter=None):
     tables, tags = [], []
     for label, (group, projects) in enumerate(project_groups.items()):
         for project in projects:
-            table = load_table(project, group)
+            table = load_table(project, group, taxon_filter=taxon_filter)
             tables.append(table)
             tags.append(pd.Series(label, index=table.index, name="Tag"))
 
@@ -75,6 +77,9 @@ def run_comparison(project_groups=PROJECTS, output_dir=OUT_DIR):
     if not processed.index.is_unique or tag.Tag.nunique() != 2:
         raise ValueError("Need unique sample IDs and samples in both groups.")
 
+    if transform is not None:
+        processed = transform(processed)
+
     output_dir.mkdir(parents=True, exist_ok=True)
     processed.to_csv(output_dir / "processed_for_mimic.csv")
     tag.to_csv(output_dir / "tag.csv")
@@ -84,13 +89,17 @@ def run_comparison(project_groups=PROJECTS, output_dir=OUT_DIR):
         str(output_dir), tag, eval="man", threshold_p=ALPHA,
         processed=processed, apply_samba=True, save=True,
     )
-    if tax not in (None, "nosignificant"):
+    if not plot and tax == "noAnova":
+        pd.read_pickle(output_dir / "df_corrs.pkl").to_csv(output_dir / "df_corrs.csv")
+    elif not plot and tax == "nosignificant":
+        pd.DataFrame(columns=["scc", "p"]).to_csv(output_dir / "df_corrs.csv")
+    if plot and tax not in (None, "nosignificant"):
         apply_mimic(
             str(output_dir), tag, mode="plot", tax=tax, eval="man", sis="fdr_bh",
             samba_output=samba_output, save=True, threshold_p=ALPHA, THRESHOLD_edge=0.5,
         )
         print(f"Figures saved to {output_dir / 'plots'}")
-    else:
+    elif plot:
         print("No significant taxa; no cladogram generated.")
 
     return {"samples": len(processed), "control_samples": int((tag.Tag == 0).sum()),

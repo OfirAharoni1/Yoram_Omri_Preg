@@ -4,9 +4,55 @@ import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Patch
+import colorsys
+import hashlib
+import re
+
+
+# Keep this color mapping identical in fig_1B_16S.py and fig_1B_full_SG.py.
+PHYLUM_COLORS = {
+    "Firmicutes": "#7f7f7f",
+    "Bacteroidota": "#ff7f0e",
+    "Proteobacteria": "#2ca02c",
+    "Actinobacteria": "#d62728",
+    "Bacillota": "#9467bd",
+    "Bacteroidetes": "#8c564b",
+    "Verrucomicrobia": "#e377c2",
+    "Verrucomicrobiota": "#1f77b4",
+    "Fusobacteria": "#bcbd22",
+    "Fusobacteriota": "#17becf",
+    "Euryarchaeota": "#aec7e8",
+    "Pseudomonadota": "#ffbb78",
+}
+
+
+def phylum_color(taxon):
+    """Match bare names and full rank-prefixed lineages without merging synonyms."""
+    name = re.split(r"[,;|]", str(taxon))[-1].strip().removeprefix("p__").strip()
+    if name == "Other":
+        return "#BDBDBD"
+    if name in PHYLUM_COLORS:
+        return PHYLUM_COLORS[name]
+    # Stable fallback for additional phyla; independent of files and sample order.
+    digest = hashlib.sha256(name.encode("utf-8")).digest()
+    hue = int.from_bytes(digest[:4], "big") / 2**32
+    return colorsys.hsv_to_rgb(hue, 0.55, 0.8)
+
 
 # ===== SETTINGS =====
 BASE_DIR = Path(__file__).resolve().parent
+project_names = {
+    "PRJNA1247940": "P_1_WGS",
+    "ERP020710": "P_2_WGS",
+    "PRJNA1254708": "P_1_16S",
+    "PRJEB58050": "P_2_16S",
+    "PRJEB37731": "C_1_WGS",
+    "PRJNA48479": "C_2_WGS",
+    "PRJNA669650": "C_1_16S",
+    "PRJNA388263": "C_2_16S",
+    "PRJNA545251": "C_3_16S",
+}
+
 input_folder = BASE_DIR / "datasets_after_MIPMLP"
 output_folder = BASE_DIR / "1B_plots/16S"
 os.makedirs(output_folder, exist_ok=True)
@@ -67,13 +113,7 @@ for t in global_order:
     print(t)
 
 # ===== GLOBAL COLOR MAP =====
-colors = (
-    list(plt.cm.tab20.colors) +
-    list(plt.cm.Set3.colors) +
-    list(plt.cm.Pastel1.colors)
-)
-
-global_color_map = {t: colors[i % len(colors)] for i, t in enumerate(global_order)}
+global_color_map = {t: phylum_color(t) for t in global_order}
 global_color_map["Other"] = "#BDBDBD"
 
 # ===== MAIN LOOP =====
@@ -184,7 +224,8 @@ for file_name, rel in data.items():
         fontsize=9
     )
 
-    fig.suptitle(file_name, fontsize=16, fontweight="bold")
+    title_name = project_names.get(file_name.split("_")[0], file_name)
+    fig.suptitle(title_name, fontsize=16, fontweight="bold")
     plt.tight_layout(rect=[0, 0.12, 1, 1])
 
     out_path = os.path.join(output_folder, f"{file_name}_phylum_composition.png")

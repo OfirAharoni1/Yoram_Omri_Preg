@@ -19,9 +19,55 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle, Patch
 import numpy as np
+import colorsys
+import hashlib
+import re
+
+
+# Keep this color mapping identical in fig_1B_16S.py and fig_1B_full_SG.py.
+PHYLUM_COLORS = {
+    "Firmicutes": "#7f7f7f",
+    "Bacteroidota": "#ff7f0e",
+    "Proteobacteria": "#2ca02c",
+    "Actinobacteria": "#d62728",
+    "Bacillota": "#9467bd",
+    "Bacteroidetes": "#8c564b",
+    "Verrucomicrobia": "#e377c2",
+    "Verrucomicrobiota": "#1f77b4",
+    "Fusobacteria": "#bcbd22",
+    "Fusobacteriota": "#17becf",
+    "Euryarchaeota": "#aec7e8",
+    "Pseudomonadota": "#ffbb78",
+}
+
+
+def phylum_color(taxon):
+    """Match bare names and full rank-prefixed lineages without merging synonyms."""
+    name = re.split(r"[,;|]", str(taxon))[-1].strip().removeprefix("p__").strip()
+    if name == "Other":
+        return "#BDBDBD"
+    if name in PHYLUM_COLORS:
+        return PHYLUM_COLORS[name]
+    # Stable fallback for additional phyla; independent of files and sample order.
+    digest = hashlib.sha256(name.encode("utf-8")).digest()
+    hue = int.from_bytes(digest[:4], "big") / 2**32
+    return colorsys.hsv_to_rgb(hue, 0.55, 0.8)
+
 
 # ===== SETTINGS =====
 BASE_DIR = Path(__file__).resolve().parent
+project_names = {
+    "PRJNA1247940": "P_1_WGS",
+    "ERP020710": "P_2_WGS",
+    "PRJNA1254708": "P_1_16S",
+    "PRJEB58050": "P_2_16S",
+    "PRJEB37731": "C_1_WGS",
+    "PRJNA48479": "C_2_WGS",
+    "PRJNA669650": "C_1_16S",
+    "PRJNA388263": "C_2_16S",
+    "PRJNA545251": "C_3_16S",
+}
+
 input_folder = BASE_DIR / "datasets_after_yamas/SG"
 output_folder = BASE_DIR / "1B_plots/SG"
 
@@ -155,15 +201,9 @@ def main(input_folder=input_folder, output_folder=output_folder):
     # unique taxa in stable order
     global_taxa_order = list(dict.fromkeys(all_top_taxa))
 
-    colors = (
-        list(plt.cm.tab20.colors) +
-        list(plt.cm.Set3.colors) +
-        list(plt.cm.Pastel1.colors)
-    )
-
     global_color_map = {
-        taxon: colors[i % len(colors)]
-        for i, taxon in enumerate(global_taxa_order)
+        taxon: phylum_color(taxon)
+        for taxon in global_taxa_order
     }
 
     # Make "Other" always gray
@@ -174,7 +214,7 @@ def main(input_folder=input_folder, output_folder=output_folder):
 
     for file_path in csv_files:
         file_name = os.path.splitext(os.path.basename(file_path))[0]
-        title_name = file_name
+        title_name = project_names.get(file_name.split("_")[0], file_name)
 
         print(f"Processing: {file_name}")
 

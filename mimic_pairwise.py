@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 import pandas as pd
 
 
-def run_pairwise(run_comparison, projects, output_root, alpha):
+def run_pairwise(run_comparison, projects, output_root, alpha, plot=True):
     output_root.mkdir(parents=True, exist_ok=True)
     summary = []
     for control, pregnant in product(projects["Control"], projects["Pregnant"]):
@@ -20,7 +20,9 @@ def run_pairwise(run_comparison, projects, output_root, alpha):
         with (folder / "run.log").open("w") as log, redirect_stdout(log), redirect_stderr(log):
             try:
                 row.update(run_comparison({"Control": [control], "Pregnant": [pregnant]}, folder))
-                if row["starting_taxonomy"] in (None, "nosignificant"):
+                if not plot:
+                    row.update(status="complete", plotted_taxa=0, figure_pdf="")
+                elif row["starting_taxonomy"] in (None, "nosignificant"):
                     row.update(status="no_significant_taxa", plotted_taxa=0, figure_pdf="")
                 else:
                     tree = folder / "plots/correlations_tree.svg"
